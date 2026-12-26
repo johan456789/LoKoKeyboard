@@ -1,3 +1,4 @@
+// Modified for LoKoKeyboard: tile icon.
 package org.localsend.localsend_app
 
 import android.annotation.SuppressLint
@@ -38,7 +39,7 @@ class QuickTileService : TileService() {
         }
 
         qsTile.icon =
-            Icon.createWithResource(this, R.mipmap.ic_launcher_quicktile_foreground)
+            Icon.createWithResource(this, R.drawable.loko_icon_tile)
         qsTile.label = packageManager.getApplicationLabel(application.applicationInfo)
         qsTile.updateTile()
     }

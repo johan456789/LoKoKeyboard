@@ -1,3 +1,4 @@
+// Modified for LoKoKeyboard: discovery uses the default multicast port.
 use crate::frb_generated::StreamSink;
 use localsend::discovery::{
     ChannelState, DeviceChannel, DeviceIdentity, DeviceLog, DeviceLogEvent, DiscoveredDevice,
@@ -266,7 +267,8 @@ pub async fn start_discovery(
             group,
             // Hardcoded for now; becomes a parameter once the app exposes it.
             group_v6: Some(DEFAULT_MULTICAST_GROUP_V6),
-            port,
+            // LoKoKeyboard: `port` is only the HTTP server's. Discovery stays on the default port.
+            port: localsend::multicast::DEFAULT_PORT,
             interface_filter: InterfaceFilter {
                 whitelist: network_whitelist,
                 blacklist: network_blacklist,
