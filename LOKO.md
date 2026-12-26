@@ -33,6 +33,8 @@ The HTTP server uses port 53318 so that LoKoKeyboard and LocalSend can run on th
 The chosen device is remembered by its certificate fingerprint. Keep the koplugin's HTTPS setting on (the default):
 with HTTPS off it takes a random fingerprint at every server start, so it has to be chosen again each time.
 
+Discovery waits 2 seconds for a device to answer (LocalSend's default is 0.5), set in `app/lib/loko/loko_config.dart`.
+
 The screen's few strings are English only.
 
 Only Android is supported.

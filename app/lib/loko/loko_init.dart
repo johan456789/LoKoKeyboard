@@ -29,6 +29,8 @@ Future<void> lokoInit(BuildContext context, Ref ref) async {
     }
   }
 
+  await ref.notifier(settingsProvider).setDiscoveryTimeout(lokoDiscoveryTimeoutMs);
+
   try {
     // The server answers discovery, so devices can tell us that they exist.
     final settings = ref.read(settingsProvider);
