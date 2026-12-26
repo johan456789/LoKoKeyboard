@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/loko/loko_discovery.dart';
+import 'package:localsend_app/loko/loko_init.dart';
 import 'package:localsend_app/loko/loko_page.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
@@ -36,12 +37,16 @@ class _Discovery implements LokoDiscovery {
   final unreachable = <String>{};
   int announcements = 0;
   int rescans = 0;
+  void Function()? onRescan;
 
   @override
   void announce() => announcements++;
 
   @override
-  Future<void> rescan() async => rescans++;
+  Future<void> rescan() async {
+    rescans++;
+    onRescan?.call();
+  }
 
   @override
   Future<bool> isReachable(Device device) async => !unreachable.contains(device.fingerprint);
@@ -150,6 +155,50 @@ void main() {
 
   bool sendEnabled(WidgetTester tester) =>
       tester.widget<ButtonStyleButton>(find.ancestor(of: find.text('Send'), matching: find.byWidgetPredicate((w) => w is FilledButton))).enabled;
+
+  group('first scan', () {
+    Future<void> firstScan() => lokoFirstScan(ref, attempts: 4, pause: Duration.zero);
+
+    testWidgets('scans again until something is found, as early scans can be skipped', (tester) async {
+      await mount(tester);
+      discovery.onRescan = () {
+        if (discovery.rescans == 3) {
+          ref.notifier(_nearby).setState((_) => [_kindle]);
+        }
+      };
+
+      await tester.runAsync(firstScan);
+
+      expect(discovery.rescans, 3);
+    });
+
+    testWidgets('scans once even when a device has already answered', (tester) async {
+      await mount(tester, nearby: [_desktop]);
+
+      await tester.runAsync(firstScan);
+
+      expect(discovery.rescans, 1);
+    });
+
+    testWidgets('gives up after a few scans', (tester) async {
+      await mount(tester);
+
+      await tester.runAsync(firstScan);
+
+      expect(discovery.rescans, 4);
+    });
+
+    testWidgets('keeps looking for the chosen device when only others are found', (tester) async {
+      await mount(tester, nearby: [_kindle]);
+      await choose(tester, 'Kindle');
+      ref.notifier(_nearby).setState((_) => [_desktop]);
+      await tester.pump();
+
+      await tester.runAsync(firstScan);
+
+      expect(discovery.rescans, 4);
+    });
+  });
 
   group('device drop-down', () {
     testWidgets('lists devices as they come and go, and rescans', (tester) async {
