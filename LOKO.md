@@ -30,6 +30,9 @@ LocalSend's own screens stay in the code but nothing opens them.
 
 The HTTP server uses port 53318 so that LoKoKeyboard and LocalSend can run on the same phone.
 
+The chosen device is remembered by its certificate fingerprint. Keep the koplugin's HTTPS setting on (the default):
+with HTTPS off it takes a random fingerprint at every server start, so it has to be chosen again each time.
+
 The screen's few strings are English only.
 
 Only Android is supported.

@@ -220,8 +220,8 @@ static RUNNING_DISCOVERY: Mutex<Option<Arc<DiscoveryInstance>>> = Mutex::const_n
 /// Announcements are received from the IPv4 [group] and, as a LocalSend
 /// extension, from the (currently hardcoded) IPv6 group `ff12::fd3a:e420`.
 ///
-/// [port] is used both to bind the multicast sockets and as the HTTP server
-/// port announced to other devices. [cert_pem] and [private_key_pem] are this
+/// [port] is the HTTP server port announced to other devices; the multicast
+/// sockets always bind the default port. [cert_pem] and [private_key_pem] are this
 /// device's TLS identity, sent as client certificate with every register
 /// request; [fingerprint] must be the certificate's SHA-256 fingerprint.
 ///
