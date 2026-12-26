@@ -1,0 +1,53 @@
+name: LoKoKeyboard release
+
+on:
+  push:
+    # Temporary branch trigger for validating the reusable workflow before it
+    # is merged. Remove before review.
+    branches:
+      - ci/loko-release
+  workflow_dispatch:
+
+jobs:
+  validate-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        if: startsWith(github.ref, 'refs/tags/')
+      - name: Check tag base version
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          pubspec_version=$(sed -nE "s/^version:[[:space:]]*['\"]?([^+'\" #]+).*/\1/p" app/pubspec.yaml | head -n1)
+          tag_version="${TAG#v}"
+          tag_version="${tag_version%-loko.*}"
+          if [ "$tag_version" != "$pubspec_version" ]; then
+            echo "::error::Tag base $tag_version does not match app/pubspec.yaml version $pubspec_version"
+            exit 1
+          fi
+          echo "Tag base matches app/pubspec.yaml version $pubspec_version"
+
+  flutter:
+    needs: validate-tag
+    permissions:
+      contents: write
+    uses: johan456789/ci-templates/.github/workflows/app-flutter.yml@v1
+    with:
+      project_dir: app
+      check_tag_version: false
+      android_abi_splits: true
+      prebuild_script: |
+        if [[ "$GITHUB_REF" == refs/tags/v*-loko.* ]]; then
+          release_tag="${GITHUB_REF_NAME#v}"
+          release_number="${release_tag##*-loko.}"
+          base_version="${release_tag%-loko.*}"
+          IFS=. read -r major minor patch <<< "$base_version"
+          version_code=$((10#$major * 1000000 + 10#$minor * 10000 + 10#$patch * 100 + 10#$release_number))
+          sed -i -E "s/^(version:[[:space:]]*[0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+$/\1+$version_code/" pubspec.yaml
+        fi
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
