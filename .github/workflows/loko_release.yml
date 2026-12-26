@@ -47,6 +47,7 @@ jobs:
       check_tag_version: false
       android_abi_splits: true
       android_build_args: --target-platform android-arm64
+      upload_artifact: true
       prebuild_script: |
         if [[ "$GITHUB_REF" == refs/tags/v*-loko.* ]]; then
           release_tag="${GITHUB_REF_NAME#v}"

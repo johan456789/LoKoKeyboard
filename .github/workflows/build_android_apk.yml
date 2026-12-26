@@ -34,6 +34,7 @@ jobs:
       check_tag_version: false
       android_abi_splits: true
       android_build_args: --target-platform android-arm64
+      upload_artifact: true
       prebuild_script: |
         release_tag="v1.19.1-loko.1"
         release_tag="${release_tag#v}"
