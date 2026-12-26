@@ -23,6 +23,7 @@ Changed upstream files, each marked with a "Modified for LoKoKeyboard" notice:
 | `packages/localsend_isolates/rust/src/api/discovery.rs` | Discovery stays on port 53317 whatever the HTTP port is |
 | `app/android/app/build.gradle` | `applicationId` |
 | `app/android/app/src/main/AndroidManifest.xml` | Name, icon, share intent filters commented out |
+| `app/android/app/src/debug/AndroidManifest.xml` | Name of debug builds |
 | `app/android/app/src/main/kotlin/.../QuickTileService.kt` | Tile icon |
 
 LocalSend's own screens stay in the code but nothing opens them.

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:localsend_app/loko/loko_discovery.dart';
 import 'package:localsend_app/loko/loko_init.dart';
 import 'package:localsend_app/loko/loko_provider.dart';
@@ -25,6 +26,7 @@ class _LokoPageState extends State<LokoPage> with Refena, WidgetsBindingObserver
   final _text = TextEditingController();
   final _focus = FocusNode();
   Timer? _presenceTimer;
+  Timer? _keyboardTimer;
 
   @override
   void initState() {
@@ -32,6 +34,7 @@ class _LokoPageState extends State<LokoPage> with Refena, WidgetsBindingObserver
     WidgetsBinding.instance.addObserver(this);
     _startPresenceTimer();
     ensureRef((ref) async {
+      _showKeyboard();
       await ref.notifier(lokoProvider).restoreDevice();
       if (mounted) {
         await widget.onStart(context, ref);
@@ -43,6 +46,7 @@ class _LokoPageState extends State<LokoPage> with Refena, WidgetsBindingObserver
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _startPresenceTimer();
+      _showKeyboard();
     } else if (state == AppLifecycleState.paused) {
       _presenceTimer?.cancel();
     }
@@ -53,10 +57,27 @@ class _LokoPageState extends State<LokoPage> with Refena, WidgetsBindingObserver
     _presenceTimer = Timer.periodic(_presenceInterval, (_) => unawaited(ref.notifier(lokoProvider).checkPresence()));
   }
 
+  /// Autofocus alone does not open the keyboard when the app starts or returns:
+  /// Android drops the request until the window is ready, so ask until it shows.
+  void _showKeyboard([int attempts = 10]) {
+    _keyboardTimer?.cancel();
+    _keyboardTimer = Timer(const Duration(milliseconds: 300), () {
+      // A dialog on top, such as the PIN prompt, keeps the focus.
+      final covered = !(ModalRoute.of(context)?.isCurrent ?? true);
+      if (covered || View.of(context).viewInsets.bottom > 0 || attempts == 0) {
+        return;
+      }
+      _focus.requestFocus();
+      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
+      _showKeyboard(attempts - 1);
+    });
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _presenceTimer?.cancel();
+    _keyboardTimer?.cancel();
     _text.dispose();
     _focus.dispose();
     super.dispose();
