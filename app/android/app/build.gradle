@@ -1,4 +1,4 @@
-// Modified for LoKoKeyboard: applicationId.
+// Modified for LoKoKeyboard: applicationId and debug signing fallback for unsigned CI builds.
 plugins {
     id "com.android.application"
     id "kotlin-android"
@@ -68,7 +68,7 @@ android {
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            signingConfig rootProject.file('key.properties').exists() ? signingConfigs.release : signingConfigs.debug
         }
         debug {
             applicationIdSuffix ".debug"

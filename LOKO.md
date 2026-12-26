@@ -21,7 +21,7 @@ Changed upstream files, each marked with a "Modified for LoKoKeyboard" notice:
 | `app/lib/main.dart` | Starts on `LokoPage`; window title |
 | `app/lib/provider/network/server/server_provider.dart` | Declines every incoming transfer |
 | `packages/localsend_isolates/rust/src/api/discovery.rs` | Discovery stays on port 53317 whatever the HTTP port is |
-| `app/android/app/build.gradle` | `applicationId` |
+| `app/android/app/build.gradle` | `applicationId`, debug signing fallback when `key.properties` is absent |
 | `app/android/app/src/main/AndroidManifest.xml` | Name, icon, share intent filters commented out |
 | `app/android/app/src/debug/AndroidManifest.xml` | Name of debug builds |
 | `app/android/app/src/main/kotlin/.../QuickTileService.kt` | Tile icon |
@@ -38,6 +38,20 @@ Discovery waits 2 seconds for a device to answer (LocalSend's default is 0.5), s
 The screen's few strings are English only.
 
 Only Android is supported.
+
+## Releasing
+
+Create tags such as `v1.19.1-loko.1` on `loko`. The base version must match
+`app/pubspec.yaml`; use LoKoKeyboard release numbers 1 to 99 and increase the
+number for each release so Android can install it over the previous one. The
+workflow builds only the arm64 ABI; install `app-arm64-v8a-release.apk` on
+current phones. Build jobs use the debug key when `key.properties` is absent;
+the release job signs the APK with the `release` environment key. A manual run
+started on a release tag also publishes a release; manual runs on branches only
+build artifacts.
+
+The inherited **Publish to WinGet** workflow is disabled in the fork's Actions
+settings because it runs on every published release.
 
 ## Merging an upstream release
 

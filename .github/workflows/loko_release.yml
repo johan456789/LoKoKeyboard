@@ -1,0 +1,70 @@
+name: LoKoKeyboard release
+
+on:
+  push:
+    tags:
+      - 'v*-loko.*'
+  workflow_dispatch:
+
+jobs:
+  validate-tag:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        if: startsWith(github.ref, 'refs/tags/')
+      - name: Check tag base version
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-loko\.[1-9][0-9]?$ ]]; then
+            echo "::error::Tag must match vMAJOR.MINOR.PATCH-loko.N, with N from 1 to 99"
+            exit 1
+          fi
+          pubspec_version=$(sed -nE "s/^version:[[:space:]]*['\"]?([^+'\" #]+).*/\1/p" app/pubspec.yaml | head -n1)
+          tag_version="${TAG#v}"
+          tag_version="${tag_version%-loko.*}"
+          if [ "$tag_version" != "$pubspec_version" ]; then
+            echo "::error::Tag base $tag_version does not match app/pubspec.yaml version $pubspec_version"
+            exit 1
+          fi
+          IFS=. read -r _ minor patch <<< "$tag_version"
+          if (( 10#$minor > 99 || 10#$patch > 99 )); then
+            echo "::error::Minor and patch versions must be at most 99 for the release versionCode scheme"
+            exit 1
+          fi
+          echo "Tag base matches app/pubspec.yaml version $pubspec_version"
+
+  flutter:
+    needs: validate-tag
+    permissions:
+      contents: write
+    uses: johan456789/ci-templates/.github/workflows/app-flutter.yml@v1
+    with:
+      project_dir: app
+      check_tag_version: false
+      android_abi_splits: true
+      android_build_args: --target-platform android-arm64
+      upload_artifact: true
+      prebuild_script: |
+        if [[ "$GITHUB_REF" == refs/tags/v*-loko.* ]]; then
+          release_tag="${GITHUB_REF_NAME#v}"
+          release_number="${release_tag##*-loko.}"
+          base_version="${release_tag%-loko.*}"
+          IFS=. read -r major minor patch <<< "$base_version"
+          version_code=$((10#$major * 1000000 + 10#$minor * 10000 + 10#$patch * 100 + 10#$release_number))
+          before=$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+\+[0-9]+)$/\1/p' pubspec.yaml | head -n1)
+          sed -i -E "s/^(version:[[:space:]]*[0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+$/\1+$version_code/" pubspec.yaml
+          after=$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+\+[0-9]+)$/\1/p' pubspec.yaml | head -n1)
+          if [ -z "$before" ] || [ "$after" != "$base_version+$version_code" ] || [ "$before" = "$after" ]; then
+            echo "::error::Could not set the LoKoKeyboard Android versionCode in pubspec.yaml"
+            exit 1
+          fi
+        fi
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
