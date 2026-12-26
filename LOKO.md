@@ -42,11 +42,12 @@ Only Android is supported.
 ## Releasing
 
 Create tags such as `v1.19.1-loko.1` on `loko`. The base version must match
-`app/pubspec.yaml`; increase the final LoKoKeyboard release number for each
-release so Android can install it over the previous one. The workflow builds
-ABI-split APKs, including `app-arm64-v8a-release.apk`, and signs them with the
-`release` environment key. Manual workflow runs build artifacts without
-publishing a release.
+`app/pubspec.yaml`; use LoKoKeyboard release numbers 1 to 99 and increase the
+number for each release so Android can install it over the previous one. The
+workflow builds ABI-split APKs; install `app-arm64-v8a-release.apk` on current
+phones. It signs APKs with the `release` environment key. A manual run started
+on a release tag also publishes a release; manual runs on branches only build
+artifacts.
 
 The inherited **Publish to WinGet** workflow is disabled in the fork's Actions
 settings because it runs on every published release.
