@@ -1,7 +1,9 @@
+// Modified for LoKoKeyboard: incoming transfers are declined.
 import 'dart:async';
 import 'dart:io';
 
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/loko/loko_config.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/state/server/server_state.dart';
 import 'package:localsend_app/model/state/server/web_share_state.dart';
@@ -342,6 +344,8 @@ class ServerService extends Notifier<ServerState?> {
       case HttpServerRegisterEvent():
         // ignore: discarded_futures
         _receiveController.onRegister(event);
+      case HttpServerPrepareUploadEvent() when lokoDeclineIncoming:
+        ref.redux(parentIsolateProvider).dispatch(IsolateHttpServerPrepareUploadDecisionAction(config: null));
       case HttpServerPrepareUploadEvent():
         // ignore: discarded_futures
         _receiveController.onPrepareUpload(event);
