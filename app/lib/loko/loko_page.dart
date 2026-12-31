@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/loko/loko_discovery.dart';
 import 'package:localsend_app/loko/loko_init.dart';
-import 'package:localsend_app/loko/loko_provider.dart';
+import 'package:localsend_app/loko/legacy_provider.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:refena_flutter/refena_flutter.dart';

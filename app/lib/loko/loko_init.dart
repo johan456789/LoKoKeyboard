@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/loko/loko_config.dart';
 import 'package:localsend_app/loko/loko_discovery.dart';
-import 'package:localsend_app/loko/loko_provider.dart';
+import 'package:localsend_app/loko/legacy_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
