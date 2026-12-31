@@ -13,6 +13,7 @@ New code, which upstream merges do not touch:
 - `app/lib/loko/`: the screen, its state and its startup
 - `app/test/widget/loko/`: tests
 - `app/android/app/src/main/res/**/loko_icon*`: the icon
+- `koplugin/`: the KOReader plugin that receives the text, its protocol and its tests
 
 Changed upstream files, each marked with a "Modified for LoKoKeyboard" notice:
 
@@ -38,6 +39,62 @@ Discovery waits 2 seconds for a device to answer (LocalSend's default is 0.5), s
 The screen's few strings are English only.
 
 Only Android is supported.
+
+## KOReader plugin
+
+`koplugin/lokokeyboard.koplugin` receives the text on the reader. It is a
+standalone KOReader plugin: it does not need localsend.koplugin and does not
+change it or any other plugin. [koplugin/PROTOCOL.md](koplugin/PROTOCOL.md)
+describes pairing and the wire protocol.
+
+### Install
+
+Copy `koplugin/lokokeyboard.koplugin` into KOReader's `plugins/` folder (on a
+Kindle, `koreader/plugins/`) and restart KOReader.
+
+### Set up
+
+1. On the reader, open **Tools › LoKoKeyboard › Pair a phone**. The reader
+   shows a QR code that works once and expires after 2 minutes.
+2. In LoKoKeyboard on the phone, tap **Pair a reader** and scan the code.
+3. Both screens show the same 6-digit number. If they match, tap **Allow** on
+   the reader; otherwise tap **Deny**.
+
+Afterwards, whenever a text field is open on the reader, text sent from the
+phone is inserted at the cursor. The same page lists the paired phones; tap
+**Remove** to stop one from typing.
+
+With no phone paired, opening a text field does nothing extra. With a paired
+phone, the plugin listens on port 53319 only while a text field is open.
+Password fields never receive text. Text never presses Enter.
+
+### Moving off the old patch
+
+The old setup used localsend.koplugin with
+`patches/2-localsend-text-input.lua`. To switch:
+
+1. Delete `koreader/patches/2-localsend-text-input.lua`. Leaving it installed
+   would start a LocalSend receiver on every text field.
+2. Install `lokokeyboard.koplugin` and restart KOReader.
+3. Update LoKoKeyboard on the phone and pair once, as above.
+
+localsend.koplugin can stay installed for file transfers; the two use
+different ports and run side by side.
+
+### Tests
+
+The unit tests run with KOReader's own LuaJIT, from the KOReader directory:
+
+```bash
+./luajit <repo>/koplugin/spec/run.lua
+```
+
+The UI, the field tracking and the network were checked against KOReader
+v2026.07.1 in its desktop emulator, with a test client that used the app's
+kind of certificate. That run covered pairing, Deny, a spent code,
+disconnects, field focus changes, password fields, a stalled client, a client
+without a certificate, discovery, revocation, restart, and a file transfer
+running at the same time. Token and approval expiry are covered by the unit tests.
 
 ## Releasing
 
