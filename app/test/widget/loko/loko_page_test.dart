@@ -1,127 +1,58 @@
 import 'dart:async';
-import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:localsend_app/loko/loko_discovery.dart';
-import 'package:localsend_app/loko/loko_init.dart';
 import 'package:localsend_app/loko/loko_page.dart';
-import 'package:localsend_app/model/cross_file.dart';
-import 'package:localsend_app/model/state/send/send_session_state.dart';
-import 'package:localsend_app/provider/network/send_provider.dart';
-import 'package:localsend_isolates/model/device.dart';
-import 'package:localsend_isolates/model/session_status.dart';
+import 'package:localsend_app/loko/loko_provider.dart';
+import 'package:localsend_app/loko/loko_readers.dart';
+import 'package:localsend_app/loko/loko_readers_page.dart';
+import 'package:localsend_app/loko/reader_client.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Device _device(String fingerprint, String alias, {String ip = '192.168.0.2'}) => Device(
-  signalingId: null,
-  ip: ip,
-  version: '2.1',
-  port: 53317,
-  https: true,
-  fingerprint: fingerprint,
-  alias: alias,
-  deviceModel: null,
-  deviceType: DeviceType.mobile,
-  download: false,
-  channels: const [],
-);
+PairedReader _reader(String fp, String name) =>
+    PairedReader(fingerprint: fp, name: name, host: '192.168.0.2', port: readerPort, secret: b64url(Uint8List(32)), pairedAt: DateTime(2026, 12, 28));
 
-final _kindle = _device('kindle-print', 'Kindle');
-final _desktop = _device('desktop-print', 'Desktop');
+final _kindle = _reader('aa' * 32, 'Kindle');
+final _kobo = _reader('bb' * 32, 'Kobo');
 
-final _nearby = StateProvider<List<Device>>((ref) => []);
+/// Requests wait until the test answers them.
+class _Client extends ReaderClient {
+  final requests = <({String pin, Map<String, dynamic> body, Completer<ReaderReply> reply})>[];
 
-class _Discovery implements LokoDiscovery {
-  final unreachable = <String>{};
-  int announcements = 0;
-  int rescans = 0;
-  void Function()? onRescan;
+  _Client()
+    : super(
+        identity: const PhoneIdentity(certificatePem: '', privateKeyPem: ''),
+      );
 
   @override
-  void announce() => announcements++;
-
-  @override
-  Future<void> rescan() async {
-    rescans++;
-    onRescan?.call();
+  Future<ReaderReply> request(String host, int port, String pin, Map<String, dynamic> body) {
+    final reply = Completer<ReaderReply>();
+    requests.add((pin: pin, body: body, reply: reply));
+    return reply.future;
   }
 
   @override
-  Future<bool> isReachable(Device device) async => !unreachable.contains(device.fingerprint);
-}
+  Future<String?> probe(Uint8List secret) async => null;
 
-/// Sessions stay open until the test decides how they end.
-class _Sender extends SendNotifier {
-  final sent = <({Device target, String text})>[];
-  final canceled = <String>[];
-  Completer<void>? _pending;
+  void answer(Map<String, dynamic> json) => requests.last.reply.complete(ReaderReply(json));
 
-  String get _id => 'session-${sent.length}';
-
-  @override
-  Future<void> startSession({required Device target, required List<CrossFile> files, required bool background}) {
-    expect(background, isTrue);
-    sent.add((target: target, text: utf8.decode(files.single.bytes!)));
-    state = {
-      ...state,
-      _id: SendSessionState(
-        sessionId: _id,
-        remoteSessionId: null,
-        background: background,
-        status: SessionStatus.waiting,
-        target: target,
-        files: const {},
-        hashedFileCount: 0,
-        startTime: null,
-        endTime: null,
-        sendingTasks: const [],
-        errorMessage: null,
-      ),
-    };
-    _pending = Completer<void>();
-    return _pending!.future;
-  }
-
-  void succeed() {
-    state = {...state}..remove(_id);
-    _pending!.complete();
-  }
-
-  void fail(SessionStatus status) {
-    state = {...state, _id: state[_id]!.copyWith(status: status)};
-    _pending!.complete();
-  }
-
-  @override
-  void cancelSession(String sessionId) {
-    canceled.add(sessionId);
-    state = {...state}..remove(sessionId);
-  }
+  void unreachable() => requests.last.reply.completeError(const ReaderUnreachable('test'));
 }
 
 void main() {
   late RefenaContainer ref;
-  late _Sender sender;
-  late _Discovery discovery;
+  late _Client client;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    discovery = _Discovery();
   });
 
-  Future<void> mount(WidgetTester tester, {List<Device> nearby = const []}) async {
-    sender = _Sender();
-    ref = RefenaContainer(
-      overrides: [
-        sendProvider.overrideWithNotifier((ref) => sender),
-        lokoNearbyProvider.overrideWithBuilder((ref) => ref.watch(_nearby)),
-        lokoScanningProvider.overrideWithBuilder((ref) => false),
-        lokoDiscoveryProvider.overrideWithValue(discovery),
-      ],
-    );
-    ref.notifier(_nearby).setState((_) => nearby);
+  Future<void> mount(WidgetTester tester, {List<PairedReader> readers = const [], String? selected}) async {
+    await LokoReaderStore().save(readers, selected);
+    client = _Client();
+    ref = RefenaContainer(overrides: [lokoClientProvider.overrideWithValue(client)]);
     await tester.pumpWidget(
       RefenaScope.withContainer(
         key: UniqueKey(),
@@ -134,10 +65,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> choose(WidgetTester tester, String alias) async {
+  Future<void> openMenu(WidgetTester tester) async {
     await tester.tap(find.byIcon(Icons.arrow_drop_down));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(MenuItemButton, alias));
     await tester.pumpAndSettle();
   }
 
@@ -156,190 +85,167 @@ void main() {
   bool sendEnabled(WidgetTester tester) =>
       tester.widget<ButtonStyleButton>(find.ancestor(of: find.text('Send'), matching: find.byWidgetPredicate((w) => w is FilledButton))).enabled;
 
-  group('first scan', () {
-    Future<void> firstScan() => lokoFirstScan(ref, attempts: 4, pause: Duration.zero);
-
-    testWidgets('scans again until something is found, as early scans can be skipped', (tester) async {
+  group('reader menu', () {
+    testWidgets('with nothing paired, offers pairing only', (tester) async {
       await mount(tester);
-      discovery.onRescan = () {
-        if (discovery.rescans == 3) {
-          ref.notifier(_nearby).setState((_) => [_kindle]);
-        }
-      };
-
-      await tester.runAsync(firstScan);
-
-      expect(discovery.rescans, 3);
-    });
-
-    testWidgets('scans once even when a device has already answered', (tester) async {
-      await mount(tester, nearby: [_desktop]);
-
-      await tester.runAsync(firstScan);
-
-      expect(discovery.rescans, 1);
-    });
-
-    testWidgets('gives up after a few scans', (tester) async {
-      await mount(tester);
-
-      await tester.runAsync(firstScan);
-
-      expect(discovery.rescans, 4);
-    });
-
-    testWidgets('keeps looking for the chosen device when only others are found', (tester) async {
-      await mount(tester, nearby: [_kindle]);
-      await choose(tester, 'Kindle');
-      ref.notifier(_nearby).setState((_) => [_desktop]);
-      await tester.pump();
-
-      await tester.runAsync(firstScan);
-
-      expect(discovery.rescans, 4);
-    });
-  });
-
-  group('device drop-down', () {
-    testWidgets('lists devices as they come and go, and rescans', (tester) async {
-      await mount(tester);
-      ref.notifier(_nearby).setState((_) => [_kindle, _desktop]);
-      await tester.pump();
-      await tester.tap(find.byIcon(Icons.arrow_drop_down));
-      await tester.pumpAndSettle();
-      expect(find.text('Kindle'), findsOneWidget);
-      expect(find.text('Desktop'), findsOneWidget);
-
-      discovery.unreachable.add(_desktop.fingerprint);
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pumpAndSettle();
-      expect(find.text('Desktop'), findsNothing);
-
-      discovery.unreachable.clear();
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pumpAndSettle();
-      expect(find.text('Desktop'), findsOneWidget);
-
-      await tester.tap(find.text('Rescan'));
-      await tester.pumpAndSettle();
-      expect(discovery.rescans, 1);
-    });
-
-    testWidgets('remembers the device by fingerprint across restarts', (tester) async {
-      await mount(tester, nearby: [_kindle]);
-      await choose(tester, 'Kindle');
-
-      // The app restarts and the device has another address.
-      await mount(
-        tester,
-        nearby: [
-          _desktop,
-          _device(_kindle.fingerprint, 'Kindle', ip: '192.168.0.9'),
-        ],
-      );
+      expect(find.text('Pair a reader'), findsOneWidget);
       await type(tester, 'hello');
-      await tapSend(tester);
-
-      expect(sender.sent.single.target.ip, '192.168.0.9');
-    });
-
-    testWidgets('keeps an absent device chosen and picks it up when it appears', (tester) async {
-      await mount(tester, nearby: [_kindle]);
-      await choose(tester, 'Kindle');
-      await mount(tester, nearby: [_desktop]);
-      await type(tester, 'hello');
-
-      expect(find.text('Kindle (not found)'), findsOneWidget);
       expect(sendEnabled(tester), isFalse);
-      await tester.pump(const Duration(seconds: 3));
-      expect(discovery.announcements, greaterThan(0));
 
-      ref.notifier(_nearby).setState((_) => [_desktop, _kindle]);
-      await tester.pumpAndSettle();
+      await openMenu(tester);
+      expect(find.text('Pair a reader…'), findsOneWidget);
+      expect(find.text('Manage readers'), findsNothing);
+    });
 
+    testWidgets('lists paired readers, marks the chosen one and remembers a new choice', (tester) async {
+      await mount(tester, readers: [_kindle, _kobo], selected: _kindle.fingerprint);
       expect(find.text('Kindle'), findsOneWidget);
-      expect(sendEnabled(tester), isTrue);
+
+      await openMenu(tester);
+      expect(find.widgetWithText(MenuItemButton, 'Kobo'), findsOneWidget);
+      expect(find.text('Manage readers'), findsOneWidget);
+      final kindleItem = tester.widget<MenuItemButton>(find.widgetWithText(MenuItemButton, 'Kindle'));
+      expect(kindleItem.trailingIcon, isNotNull);
+
+      await tester.tap(find.widgetWithText(MenuItemButton, 'Kobo'));
+      await tester.pumpAndSettle();
+      expect(ref.read(lokoProvider).target, isNotNull);
+      final (_, selected) = await LokoReaderStore().load();
+      expect(selected, _kobo.fingerprint);
     });
   });
 
-  group('send', () {
-    Future<void> mountAndSend(WidgetTester tester, String message) async {
-      await mount(tester, nearby: [_kindle]);
-      await choose(tester, 'Kindle');
-      await type(tester, message);
+  group('sending', () {
+    Future<void> mountAndSend(WidgetTester tester, String text) async {
+      await mount(tester, readers: [_kindle], selected: _kindle.fingerprint);
+      await type(tester, text);
       await tapSend(tester);
     }
 
-    testWidgets('clears the box only after success', (tester) async {
+    testWidgets('sends to the pinned reader and clears the box only after success', (tester) async {
       await mountAndSend(tester, 'hello');
-      expect(sender.sent.single.text, 'hello');
+      expect(client.requests.single.pin, _kindle.fingerprint);
+      expect(client.requests.single.body, {'op': 'text', 'text': 'hello'});
       expect(text(tester), 'hello');
 
-      sender.succeed();
+      client.answer({'ok': true, 'session': '1'});
       await tester.pumpAndSettle();
-
       expect(text(tester), '');
-      expect(find.byType(LokoPage), findsOneWidget);
     });
 
     testWidgets('blocks a second send while one is in flight', (tester) async {
       await mountAndSend(tester, 'hello');
-
       expect(find.text('Send'), findsNothing);
-      expect(sender.sent, hasLength(1));
+      expect(find.text('Cancel'), findsOneWidget);
     });
 
     testWidgets('keeps what was typed while sending', (tester) async {
       await mountAndSend(tester, 'hello');
       await type(tester, 'hello world');
-
-      sender.succeed();
+      client.answer({'ok': true, 'session': '1'});
       await tester.pumpAndSettle();
-
       expect(text(tester), ' world');
     });
 
     testWidgets('keeps everything when the sent text was edited while sending', (tester) async {
       await mountAndSend(tester, 'hello');
       await type(tester, 'Hello there');
-
-      sender.succeed();
+      client.answer({'ok': true, 'session': '1'});
       await tester.pumpAndSettle();
-
       expect(text(tester), 'Hello there');
     });
 
-    for (final (status, message) in [
-      (SessionStatus.declined, 'Kindle declined the text'),
-      (SessionStatus.recipientBusy, 'Kindle is busy'),
-      (SessionStatus.finishedWithErrors, 'Could not send to Kindle'),
-      (SessionStatus.canceledBySender, 'Not sent'),
+    testWidgets('after a partial send keeps only what did not arrive', (tester) async {
+      final long = '${'a' * maxChunkBytes}tail';
+      await mountAndSend(tester, long);
+      client.answer({'ok': true, 'session': '1'});
+      await tester.pump();
+      expect(client.requests.last.body, {'op': 'text', 'text': 'tail', 'session': '1'});
+      client.answer({'ok': false, 'error': 'field_changed'});
+      await tester.pumpAndSettle();
+
+      expect(text(tester), 'tail');
+      expect(find.text('Sent part of the text: the text field on Kindle closed or changed'), findsOneWidget);
+      expect(client.requests, hasLength(2));
+    });
+
+    for (final (reply, message) in [
+      ({'ok': false, 'error': 'no_field'}, 'Open a text field on Kindle'),
+      ({'ok': false, 'error': 'too_long'}, 'Could not send to Kindle'),
     ]) {
-      testWidgets('keeps the text, shows an error and closes the session when ${status.name}', (tester) async {
+      testWidgets('keeps the text and explains ${reply['error']}', (tester) async {
         await mountAndSend(tester, 'hello');
-
-        sender.fail(status);
+        client.answer(reply);
         await tester.pumpAndSettle();
-
         expect(text(tester), 'hello');
         expect(find.text(message), findsOneWidget);
-        expect(sender.canceled, ['session-1']);
         expect(sendEnabled(tester), isTrue);
       });
     }
 
-    testWidgets('can be canceled, and a late answer changes nothing', (tester) async {
+    testWidgets('keeps the text and the pairing when the reader is away', (tester) async {
       await mountAndSend(tester, 'hello');
-
-      await tester.tap(find.text('Cancel'));
-      await tester.pump();
-      expect(sender.canceled, ['session-1']);
-      expect(text(tester), 'hello');
-      expect(find.text('Canceled'), findsOneWidget);
-
-      sender._pending!.complete();
+      client.unreachable();
       await tester.pumpAndSettle();
       expect(text(tester), 'hello');
+      expect(find.text('Could not reach Kindle. Open a text field on it, on the same Wi-Fi as this phone.'), findsOneWidget);
+      expect(ref.read(lokoProvider).readers, hasLength(1));
+    });
+
+    testWidgets('a reader that removed this phone is forgotten', (tester) async {
+      await mountAndSend(tester, 'hello');
+      client.answer({'ok': false, 'error': 'not_paired'});
+      await tester.pumpAndSettle();
+      expect(text(tester), 'hello');
+      expect(find.text('Kindle no longer accepts this phone. Pair it again.'), findsOneWidget);
+      expect(find.text('Pair a reader'), findsOneWidget);
+    });
+
+    testWidgets('cancel stops before the next piece', (tester) async {
+      await mountAndSend(tester, '${'a' * maxChunkBytes}tail');
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      client.answer({'ok': true, 'session': '1'});
+      await tester.pumpAndSettle();
+      expect(client.requests, hasLength(1));
+      expect(text(tester), 'tail');
+      expect(find.text('Canceled after part of the text was sent'), findsOneWidget);
+    });
+  });
+
+  group('readers page', () {
+    Future<void> openReaders(WidgetTester tester) async {
+      await mount(tester, readers: [_kindle], selected: _kindle.fingerprint);
+      await openMenu(tester);
+      await tester.tap(find.text('Manage readers'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LokoReadersPage), findsOneWidget);
+      expect(find.text('Paired 28 Dec'), findsOneWidget);
+      await tester.tap(find.byTooltip('Remove'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove Kindle?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Remove'));
+      await tester.pump();
+      expect(client.requests.single.body, {'op': 'unpair'});
+    }
+
+    testWidgets('remove confirmed by the reader', (tester) async {
+      await openReaders(tester);
+      client.answer({'ok': true});
+      await tester.pumpAndSettle();
+      expect(find.text('Removed. Kindle no longer accepts this phone.'), findsOneWidget);
+      expect(find.text('No readers paired'), findsOneWidget);
+    });
+
+    testWidgets('remove while the reader is away says it is only on this phone', (tester) async {
+      await openReaders(tester);
+      client.unreachable();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Removed on this phone only: Kindle could not be reached. It still lists this phone until you remove it there.'),
+        findsOneWidget,
+      );
+      expect(find.text('No readers paired'), findsOneWidget);
     });
   });
 
@@ -347,23 +253,18 @@ void main() {
     testWidgets('Clear empties the box', (tester) async {
       await mount(tester);
       await type(tester, 'hello');
-
       await tester.tap(find.text('Clear'));
       await tester.pump();
-
       expect(text(tester), '');
     });
 
-    testWidgets('Send needs both text and an available device', (tester) async {
-      await mount(tester, nearby: [_kindle]);
-      await type(tester, 'hello');
-      expect(sendEnabled(tester), isFalse, reason: 'no device chosen');
-
-      await choose(tester, 'Kindle');
-      expect(sendEnabled(tester), isTrue);
-
-      await type(tester, '  \n ');
+    testWidgets('Send needs both text and a paired reader', (tester) async {
+      await mount(tester, readers: [_kindle], selected: _kindle.fingerprint);
       expect(sendEnabled(tester), isFalse, reason: 'no text');
+      await type(tester, 'hello');
+      expect(sendEnabled(tester), isTrue);
+      await type(tester, '  \n ');
+      expect(sendEnabled(tester), isFalse, reason: 'only spaces');
     });
   });
 }

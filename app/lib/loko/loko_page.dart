@@ -2,18 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:localsend_app/loko/loko_discovery.dart';
 import 'package:localsend_app/loko/loko_init.dart';
-import 'package:localsend_app/loko/legacy_provider.dart';
-import 'package:localsend_app/util/device_type_ext.dart';
-import 'package:localsend_isolates/model/device.dart';
+import 'package:localsend_app/loko/loko_pairing_page.dart';
+import 'package:localsend_app/loko/loko_provider.dart';
+import 'package:localsend_app/loko/loko_readers_page.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
-const _presenceInterval = Duration(seconds: 3);
-
-/// The only screen of LoKoKeyboard: choose a device, type, send.
+/// The main screen of LoKoKeyboard: choose a paired reader, type, send.
 class LokoPage extends StatefulWidget {
-  /// Starts the server and discovery. Replaced in tests.
+  /// Asks for permissions and sets the system style. Replaced in tests.
   final Future<void> Function(BuildContext context, Ref ref) onStart;
 
   const LokoPage({this.onStart = lokoInit, super.key});
@@ -25,17 +22,15 @@ class LokoPage extends StatefulWidget {
 class _LokoPageState extends State<LokoPage> with Refena, WidgetsBindingObserver {
   final _text = TextEditingController();
   final _focus = FocusNode();
-  Timer? _presenceTimer;
   Timer? _keyboardTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _startPresenceTimer();
     ensureRef((ref) async {
       _showKeyboard();
-      await ref.notifier(lokoProvider).restoreDevice();
+      await ref.notifier(lokoProvider).restore();
       if (mounted) {
         await widget.onStart(context, ref);
       }
@@ -45,16 +40,8 @@ class _LokoPageState extends State<LokoPage> with Refena, WidgetsBindingObserver
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _startPresenceTimer();
       _showKeyboard();
-    } else if (state == AppLifecycleState.paused) {
-      _presenceTimer?.cancel();
     }
-  }
-
-  void _startPresenceTimer() {
-    _presenceTimer?.cancel();
-    _presenceTimer = Timer.periodic(_presenceInterval, (_) => unawaited(ref.notifier(lokoProvider).checkPresence()));
   }
 
   /// Autofocus alone does not open the keyboard when the app starts or returns:
@@ -76,20 +63,20 @@ class _LokoPageState extends State<LokoPage> with Refena, WidgetsBindingObserver
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _presenceTimer?.cancel();
     _keyboardTimer?.cancel();
     _text.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  Future<void> _sendText(Device target) async {
-    final sent = _text.text;
-    if (!await ref.notifier(lokoProvider).send(target, sent) || !mounted) {
+  Future<void> _sendText() async {
+    final sent = await ref.notifier(lokoProvider).send(_text.text);
+    if (sent.isEmpty || !mounted) {
       return;
     }
 
-    // Only remove what was sent: the receiver appends, and newer typing must survive.
+    // Only remove what arrived: the reader appends, and newer typing must survive.
+    // After a partial send the rest stays here, to be sent again by hand.
     final current = _text.value;
     if (current.text == sent) {
       _text.clear();
@@ -104,9 +91,8 @@ class _LokoPageState extends State<LokoPage> with Refena, WidgetsBindingObserver
   @override
   Widget build(BuildContext context) {
     final state = context.watch(lokoProvider);
-    final nearby = context.watch(lokoNearbyProvider);
     final theme = Theme.of(context);
-    final target = state.target(nearby);
+    final target = state.target;
 
     return Scaffold(
       body: SafeArea(
@@ -117,7 +103,7 @@ class _LokoPageState extends State<LokoPage> with Refena, WidgetsBindingObserver
               padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: _DeviceMenu(state: state, nearby: nearby),
+                child: _ReaderMenu(state: state),
               ),
             ),
             Expanded(
@@ -172,7 +158,7 @@ class _LokoPageState extends State<LokoPage> with Refena, WidgetsBindingObserver
                       )
                     else
                       FilledButton.icon(
-                        onPressed: target == null || value.text.trim().isEmpty ? null : () => unawaited(_sendText(target)),
+                        onPressed: target == null || value.text.trim().isEmpty ? null : () => unawaited(_sendText()),
                         icon: const Icon(Icons.send),
                         label: const Text('Send'),
                       ),
@@ -187,36 +173,37 @@ class _LokoPageState extends State<LokoPage> with Refena, WidgetsBindingObserver
   }
 }
 
-class _DeviceMenu extends StatelessWidget {
+class _ReaderMenu extends StatelessWidget {
   final LokoState state;
-  final List<Device> nearby;
 
-  const _DeviceMenu({required this.state, required this.nearby});
+  const _ReaderMenu({required this.state});
 
   @override
   Widget build(BuildContext context) {
-    final target = state.target(nearby);
-    final scanning = context.watch(lokoScanningProvider);
-    final label = switch ((target, state.fingerprint)) {
-      (final Device device, _) => device.alias,
-      (null, null) => 'Choose a device',
-      _ => '${state.alias} (not found)',
-    };
+    final target = state.target;
+    final navigator = Navigator.of(context);
 
     return MenuAnchor(
       menuChildren: [
-        for (final device in state.available(nearby))
+        for (final reader in state.readers)
           MenuItemButton(
-            leadingIcon: Icon(device.deviceType.icon),
-            trailingIcon: device.fingerprint == state.fingerprint ? const Icon(Icons.check) : null,
-            onPressed: () => unawaited(context.ref.notifier(lokoProvider).selectDevice(device)),
-            child: Text(device.alias),
+            leadingIcon: const Icon(Icons.chrome_reader_mode_outlined),
+            trailingIcon: reader.fingerprint == state.selected ? const Icon(Icons.check) : null,
+            onPressed: () => unawaited(context.ref.notifier(lokoProvider).select(reader)),
+            child: Text(reader.name),
           ),
+        if (state.readers.isNotEmpty) const Divider(),
         MenuItemButton(
-          leadingIcon: const Icon(Icons.refresh),
-          onPressed: scanning ? null : () => unawaited(context.ref.read(lokoDiscoveryProvider).rescan()),
-          child: Text(scanning ? 'Scanning…' : 'Rescan'),
+          leadingIcon: const Icon(Icons.qr_code_scanner),
+          onPressed: () => unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const LokoScanPage()))),
+          child: const Text('Pair a reader…'),
         ),
+        if (state.readers.isNotEmpty)
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.tune),
+            onPressed: () => unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const LokoReadersPage()))),
+            child: const Text('Manage readers'),
+          ),
       ],
       builder: (context, menu, _) => TextButton.icon(
         style: TextButton.styleFrom(
@@ -226,7 +213,7 @@ class _DeviceMenu extends StatelessWidget {
         onPressed: () => menu.isOpen ? menu.close() : menu.open(),
         icon: const Icon(Icons.arrow_drop_down),
         iconAlignment: IconAlignment.end,
-        label: Text(label, overflow: TextOverflow.ellipsis),
+        label: Text(target?.name ?? 'Pair a reader', overflow: TextOverflow.ellipsis),
       ),
     );
   }
