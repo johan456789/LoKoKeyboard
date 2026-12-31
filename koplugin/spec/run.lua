@@ -378,6 +378,29 @@ test("phone names are cleaned and cut on a character boundary", function()
     assert(#cut <= Receiver.MAX_NAME and #cut % 2 == 0, "whole characters")
 end)
 
+test("v2026.03 string-only addChars inserts a lone newline without submitting", function()
+    local fields = dofile(plugin .. "loko_fields.lua")
+    local function submit() error("unexpected Enter") end
+    local field = { charlist = {}, enter_callback = submit }
+    function field:isTextEditable() return true end
+    function field:addChars(chars)
+        assert(type(chars) == "string", "Wrong chars value type (expected string)!")
+        if self.enter_callback and chars == "\n" then return self.enter_callback() end
+        for _, char in ipairs(require("util").splitToChars(chars)) do
+            table.insert(self.charlist, char)
+        end
+    end
+    fields.target = function() return field, "focused" end
+    fields.UIManager = { setDirty = function() end }
+    eq(fields.insert("你好\nworld"), "focused")
+    eq(fields.insert("\n", "focused"), "focused")
+    eq(table.concat(field.charlist), "你好\nworld\n")
+    eq(field.enter_callback, submit)
+    field.addChars = function() error("insertion failed") end
+    assert(not pcall(fields.insert, "\n"))
+    eq(field.enter_callback, submit)
+end)
+
 test("Exit cancels polling and closes the listener even while pairing", function()
     -- Load the plugin without starting KOReader's display or input drivers.
     local widget = { extend = function(_, t) return t end }

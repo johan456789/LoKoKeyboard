@@ -164,9 +164,17 @@ function Fields.insert(text, session)
         return nil, "no_field"
     end
     local before = #field.charlist
-    -- A character table, never the string "\n": addChars treats that string
-    -- as the Enter key and would submit the dialog. Text is only inserted.
-    field:addChars(require("util").splitToChars(text))
+    -- KOReader v2026.03 only accepts strings. A lone newline means Enter
+    -- when a callback is present, so mask it just for this insertion.
+    if text == "\n" and field.enter_callback then
+        local callback = rawget(field, "enter_callback")
+        field.enter_callback = false
+        local ok, err = pcall(field.addChars, field, text)
+        field.enter_callback = callback
+        if not ok then error(err, 0) end
+    else
+        field:addChars(text)
+    end
     if #field.charlist == before then
         return nil, "no_field"
     end
