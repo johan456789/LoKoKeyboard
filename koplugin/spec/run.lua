@@ -378,5 +378,80 @@ test("phone names are cleaned and cut on a character boundary", function()
     assert(#cut <= Receiver.MAX_NAME and #cut % 2 == 0, "whole characters")
 end)
 
+test("Exit cancels polling and closes the listener even while pairing", function()
+    -- Load the plugin without starting KOReader's display or input drivers.
+    local widget = { extend = function(_, t) return t end }
+    local screen = { getWidth = function() return 600 end, getHeight = function() return 800 end,
+        scaleBySize = function(_, n) return n end }
+    local tick = function() end
+    local canceled, stopped = false, false
+    local ui = { unschedule = function(_, fn) canceled = fn == tick end }
+    local function stub(name)
+        if name == "ui/uimanager" then return ui end
+        if name == "device" then return { screen = screen } end
+        if name:match("^loko_") then return require(name) end
+        return widget
+    end
+    local main = assert(loadfile(plugin .. "main.lua"))
+    setfenv(main, setmetatable({ require = stub }, { __index = _G }))
+    local keyboard = main()
+    local service = keyboard._Service
+    service.tick = tick
+    service.receiver = { pairing_active = function() return true end }
+    service.server = { stop = function() stopped = true end }
+    keyboard:onExit()
+    assert(canceled and stopped)
+    -- A queued field change must not start the listener again.
+    assert(not service.evaluate())
+end)
+
+
+local Firewall = require("loko_firewall")
+
+test("non-Kindle receivers never invoke iptables", function()
+    local fw = Firewall.new({ isKindle = function() return false end }, 53319, error)
+    fw:open()
+    fw:close()
+end)
+
+test("Kindle opens each rule once and removes only successful additions", function()
+    local existing = "INPUT -p udp --dport 53319 -j ACCEPT"
+    local failed_rule = "OUTPUT -p udp --sport 53319 -j ACCEPT"
+    local active = { [existing] = true }
+    local adds, deletes = 0, 0
+    local function execute(cmd)
+        assert(cmd:match(" 2>/dev/null$"))
+        local op, rule = cmd:gsub(" 2>/dev/null$", ""):match("^iptables %-(%u) (.+)$")
+        if op == "C" then return active[rule] and 0 or 1 end
+        if op == "A" then
+            assert(not active[rule])
+            if rule == failed_rule then return 1 end
+            active[rule] = true
+            adds = adds + 1
+        else
+            assert(op == "D" and active[rule] and rule ~= existing)
+            active[rule] = nil
+            deletes = deletes + 1
+        end
+        return 0
+    end
+    local fw = Firewall.new({ isKindle = function() return true end }, 53319, execute)
+    fw:open()
+    fw:open()
+    eq(adds, 2)
+    assert(active["INPUT -p tcp --dport 53319 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT"])
+    assert(active["OUTPUT -p tcp --sport 53319 -m conntrack --ctstate ESTABLISHED -j ACCEPT"])
+    fw:close()
+    fw:close()
+    eq(deletes, 2)
+    assert(active[existing])
+    active[existing] = nil
+    existing, failed_rule = nil, nil
+    fw:open()
+    eq(adds, 6)
+    fw:close()
+    eq(deletes, 6)
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -20,7 +20,7 @@ Server.IO_TIMEOUT = 5
 Server.HANDSHAKE_TIMEOUT = 3
 Server.CHUNK = 4096
 
---- opts: port, key_path, cert_path, now(),
+--- opts: port, firewall, key_path, cert_path, now(),
 ---   authorize(fp) -> bool: may this peer send a request at all?
 ---   handle(conn, fp, request) -> reply table, or "hold" to answer later with reply()
 ---   probe(data, ip, port) -> datagram string or nil
@@ -57,6 +57,7 @@ function Server:start()
         return nil, uerr
     end
     self.ctx, self.tcp, self.udp = ctx, tcp, udp
+    self.firewall:open()
     return true
 end
 
@@ -83,6 +84,7 @@ function Server:stop()
     if self.tcp then self.tcp:close() end
     if self.udp then self.udp:close() end
     self.tcp, self.udp, self.ctx = nil, nil, nil
+    self.firewall:close()
     self.draining = nil
 end
 

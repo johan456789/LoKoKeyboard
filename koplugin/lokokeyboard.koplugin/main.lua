@@ -112,6 +112,7 @@ function Service.init()
     }
     Service.server = Server.new{
         port = PORT,
+        firewall = require("loko_firewall").new(Device, PORT),
         key_path = Service.store:key_path(),
         cert_path = Service.store:cert_path(),
         now = socket.gettime,
@@ -147,6 +148,7 @@ end
 
 --- Starts or stops the receiver to match what is needed right now.
 function Service.evaluate()
+    if Service.exiting then return false end
     local want = Service.receiver:pairing_active()
         or (Service.store:has_phones() and Fields.any_open())
     local server = Service.server
@@ -471,6 +473,12 @@ function LoKoKeyboard:init()
         self.failed = true
     end
     self.ui.menu:registerToMainMenu(self)
+end
+
+function LoKoKeyboard:onExit()
+    Service.exiting = true
+    if Service.tick then UIManager:unschedule(Service.tick) end
+    if Service.server then Service.server:stop() end
 end
 
 function LoKoKeyboard:addToMainMenu(menu_items)
