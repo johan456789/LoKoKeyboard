@@ -378,6 +378,70 @@ test("phone names are cleaned and cut on a character boundary", function()
     assert(#cut <= Receiver.MAX_NAME and #cut % 2 == 0, "whole characters")
 end)
 
+-- MultiInputDialog sets focused during init, then calls unfocus/focus on switches.
+local function multi_dialog(initial)
+    local fields = dofile(plugin .. "loko_fields.lua")
+    local stack = {}
+    local input = {
+        init = function(self) self.charlist = {} end,
+        isTextEditable = function() return true end,
+        addChars = function(self, text) table.insert(self.charlist, text) end,
+        focus = function(self) self.focused = true end,
+        unfocus = function(self) self.focused = false end,
+    }
+    fields.install(input, { _window_stack = stack, nextTick = function() end, setDirty = function() end })
+    local function show(index)
+        local dialog = {}
+        for i = 1, 3 do
+            dialog[i] = setmetatable({ parent = dialog, focused = i == index }, { __index = input })
+            input.init(dialog[i])
+        end
+        table.insert(stack, { widget = dialog })
+        return dialog
+    end
+    return fields, show(initial), input, show, stack
+end
+
+test("multi-field sends follow 1 -> 2 -> 3 -> 1 instead of sticking to the last field", function()
+    local fields, dialog, input = multi_dialog(1)
+    local current = 1
+    eq(fields.target(), dialog[1])
+    local session = assert(fields.insert("1"))
+    for _, index in ipairs({ 2, 3, 1 }) do
+        input.unfocus(dialog[current])
+        input.focus(dialog[index])
+        eq(fields.target(), dialog[index], "field " .. index)
+        assert(fields.insert(tostring(index)))
+        current = index
+    end
+    eq(table.concat(dialog[1].charlist), "11")
+    eq(table.concat(dialog[2].charlist), "2")
+    eq(table.concat(dialog[3].charlist), "3")
+    local _, returned = fields.target()
+    assert(returned ~= session, "returning to field 1 must invalidate its old session")
+    input.focus(dialog[1])
+    local _, refocused = fields.target()
+    assert(refocused ~= returned, "focus without unfocus must start a new session")
+    local result, reason = fields.insert("x", returned)
+    eq(result, nil)
+    eq(reason, "field_changed")
+    eq(table.concat(dialog[1].charlist), "11")
+end)
+
+test("initial focus on field 2 is honored before the first switch", function()
+    local fields, dialog = multi_dialog(2)
+    eq(fields.target(), dialog[2])
+end)
+
+test("a covered dialog cannot steal focus even with a newer focus event", function()
+    local fields, lower, input, show, stack = multi_dialog(1)
+    local upper = show(2)
+    input.focus(lower[1])
+    eq(fields.target(), upper[2])
+    table.remove(stack)
+    eq(fields.target(), lower[1])
+end)
+
 test("v2026.03 string-only addChars inserts a lone newline without submitting", function()
     local fields = dofile(plugin .. "loko_fields.lua")
     local function submit() error("unexpected Enter") end
