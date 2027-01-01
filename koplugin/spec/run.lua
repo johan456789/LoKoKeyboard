@@ -378,6 +378,57 @@ test("phone names are cleaned and cut on a character boundary", function()
     assert(#cut <= Receiver.MAX_NAME and #cut % 2 == 0, "whole characters")
 end)
 
+-- MultiInputDialog sets focused during init, then calls unfocus/focus on switches.
+local function multi_dialog(initial)
+    local fields = dofile(plugin .. "loko_fields.lua")
+    local stack = {}
+    local input = {
+        init = function() end,
+        focus = function(self) self.focused = true end,
+        unfocus = function(self) self.focused = false end,
+    }
+    fields.install(input, { _window_stack = stack, nextTick = function() end })
+    local function show(index)
+        local dialog = {}
+        for i = 1, 3 do
+            dialog[i] = { parent = dialog, focused = i == index }
+            input.init(dialog[i])
+        end
+        table.insert(stack, { widget = dialog })
+        return dialog
+    end
+    return fields, show(initial), input, show, stack
+end
+
+test("multi-field sends follow 1 -> 2 -> 3 -> 1 instead of sticking to the last field", function()
+    local fields, dialog, input = multi_dialog(1)
+    local current = 1
+    local first, session = fields.target()
+    eq(first, dialog[1])
+    for _, index in ipairs({ 2, 3, 1 }) do
+        input.unfocus(dialog[current])
+        input.focus(dialog[index])
+        eq(fields.target(), dialog[index], "field " .. index)
+        current = index
+    end
+    local _, returned = fields.target()
+    assert(returned ~= session, "returning to field 1 must invalidate its old session")
+end)
+
+test("initial focus on field 2 is honored before the first switch", function()
+    local fields, dialog = multi_dialog(2)
+    eq(fields.target(), dialog[2])
+end)
+
+test("a covered dialog cannot steal focus even with a newer focus event", function()
+    local fields, lower, input, show, stack = multi_dialog(1)
+    local upper = show(2)
+    input.focus(lower[1])
+    eq(fields.target(), upper[2])
+    table.remove(stack)
+    eq(fields.target(), lower[1])
+end)
+
 test("v2026.03 string-only addChars inserts a lone newline without submitting", function()
     local fields = dofile(plugin .. "loko_fields.lua")
     local function submit() error("unexpected Enter") end
